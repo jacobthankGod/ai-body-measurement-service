@@ -416,6 +416,19 @@ async def run_extraction_task(task_id: str, front_bytes: bytes, side_bytes: byte
             from middleware.subscription_check import refund_credit
             await refund_credit(user_id)
             logger.info(f"♻️ [TASK {task_id}] Credit refunded due to AI core rejection.")
+            
+            # Trigger scan failed webhook
+            try:
+                from api.services.webhook_service import webhook_service
+                await webhook_service.notify_scan_failed(
+                    merchant_id=user_id,
+                    task_id=task_id,
+                    error_message=result.get("error", "Unknown error"),
+                    client_name=client_name
+                )
+                logger.info(f"🪝 [TASK {task_id}] Failure webhook triggered")
+            except Exception as e:
+                logger.warning(f"Failure webhook trigger failed: {e}")
 
     except Exception as e:
         error_msg = f"ORCHESTRATOR_CRASH: {str(e)}"
@@ -451,8 +464,8 @@ async def start_extraction(
         # Validate input
         if not front_bytes or not side_bytes:
             raise HTTPException(status_code=400, detail="Empty image files")
-        if height < 50 or height > 250:
-            raise HTTPException(status_code=400, detail="Invalid height")
+        if height < 100 or height > 230:
+            raise HTTPException(status_code=400, detail="Height must be between 100 cm and 230 cm")
             
         track_usage(user['api_key'])
         update_task(task_id, {"status": "queued", "created_at": datetime.utcnow().isoformat(), "height": height, "gender": gender})
@@ -803,3 +816,418 @@ async def impute_biometrics(gender: str, data: dict):
     except Exception as e:
         logger.error(f"Imputation failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==========================================
+# MEASUREMENT LISTING & MANAGEMENT ENDPOINTS
+# ==========================================
+
+@router.get("/measurements")
+async def list_measurements(
+    limit: int = 20,
+    offset: int = 0,
+    user: dict = Depends(get_current_user)
+):
+    """
+    List all measurements for the authenticated user.
+    Supports pagination via limit and offset.
+    """
+    db_client = DatabaseService.get_client()
+    if not db_client:
+        raise HTTPException(status_code=500, detail="Database unavailable")
+
+    user_id = user.get('user_id')
+    if not user_id:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+
+    try:
+        result = db_client.table("measurements").select(
+            "id, client_name, height, gender, body_shape, size_recommendation, "
+            "mesh_url, mesh_storage_url, photo_front_url, photo_side_url, "
+            "created_at"
+        ).eq("user_id", user_id).order("created_at", {"ascending": False}).limit(limit).offset(offset).execute()
+
+        measurements = result.data or []
+
+        # Get total count for pagination
+        count_result = db_client.table("measurements").select("id", count="exact").eq("user_id", user_id).execute()
+        total_count = count_result.count if hasattr(count_result, 'count') else len(measurements)
+
+        return {
+            "status": True,
+            "data": {
+                "measurements": measurements,
+                "count": len(measurements),
+                "total": total_count,
+                "has_more": offset + limit < total_count
+            }
+        }
+    except Exception as e:
+        logger.error(f"Failed to list measurements: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve measurements")
+
+
+@router.get("/measurements/{measurement_id}")
+async def get_measurement(
+    measurement_id: str,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Get a specific measurement by ID with full details.
+    """
+    db_client = DatabaseService.get_client()
+    if not db_client:
+        raise HTTPException(status_code=500, detail="Database unavailable")
+
+    user_id = user.get('user_id')
+    if not user_id:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+
+    try:
+        result = db_client.table("measurements").select("*").eq("id", measurement_id).single().execute()
+
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Measurement not found")
+
+        measurement = result.data
+
+        # Verify ownership
+        if measurement.get("user_id") != user_id and not user.get('is_admin'):
+            raise HTTPException(status_code=403, detail="Not authorized to view this measurement")
+
+        return {
+            "status": True,
+            "data": measurement
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to get measurement: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve measurement")
+
+
+@router.delete("/measurements/{measurement_id}")
+async def delete_measurement(
+    measurement_id: str,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Delete a measurement by ID.
+    """
+    db_client = DatabaseService.get_client()
+    if not db_client:
+        raise HTTPException(status_code=500, detail="Database unavailable")
+
+    user_id = user.get('user_id')
+    if not user_id:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+
+    try:
+        # Check if measurement exists and user owns it
+        result = db_client.table("measurements").select("id, user_id").eq("id", measurement_id).single().execute()
+
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Measurement not found")
+
+        if result.data.get("user_id") != user_id and not user.get('is_admin'):
+            raise HTTPException(status_code=403, detail="Not authorized to delete this measurement")
+
+        # Delete the measurement
+        db_client.table("measurements").delete().eq("id", measurement_id).execute()
+
+        return {
+            "status": True,
+            "message": "Measurement deleted successfully"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to delete measurement: {e}")
+        raise HTTPException(status_code=500, detail="Failed to delete measurement")
+
+
+# ==========================================
+# HEIGHT-ONLY ESTIMATION ENDPOINT
+# ==========================================
+
+@router.post("/measurements/estimate")
+async def estimate_measurements(
+    height: float = Form(...),
+    gender: str = Form("male"),
+    user: dict = Depends(get_current_user)
+):
+    """
+    Estimate body measurements from height and gender only (no photos required).
+    Uses standard anthropometric ratios based on height and gender.
+    
+    This is a fallback mode for quick estimates without full AI extraction.
+    """
+    # Validate height
+    if height < 100 or height > 230:
+        raise HTTPException(status_code=400, detail="Height must be between 100 cm and 230 cm")
+
+    # Standard anthropometric ratios (based on ANSUR II data)
+    male_ratios = {
+        "chest": 0.51,
+        "waist": 0.42,
+        "hip": 0.53,
+        "shoulder": 0.44,
+        "inseam": 0.52,
+        "outseam": 0.74,
+        "sleeve": 0.38,
+        "neck": 0.20,
+        "bicep": 0.16,
+        "wrist": 0.10,
+        "thigh": 0.31,
+        "calf": 0.20,
+        "ankle": 0.13
+    }
+
+    female_ratios = {
+        "chest": 0.51,
+        "waist": 0.39,
+        "hip": 0.56,
+        "shoulder": 0.41,
+        "inseam": 0.52,
+        "outseam": 0.74,
+        "sleeve": 0.37,
+        "neck": 0.18,
+        "bicep": 0.15,
+        "wrist": 0.09,
+        "thigh": 0.32,
+        "calf": 0.20,
+        "ankle": 0.13
+    }
+
+    ratios = male_ratios if gender.lower() == "male" else female_ratios
+
+    # Calculate measurements
+    measurements = {}
+    for key, ratio in ratios.items():
+        measurements[key] = round(height * ratio, 1)
+
+    # Add height and derived measurements
+    measurements["height"] = height
+    measurements["chest_to_waist_drop"] = round(measurements["chest"] - measurements["waist"], 1)
+    measurements["waist_to_hip_drop"] = round(measurements["hip"] - measurements["waist"], 1)
+
+    # Determine body shape
+    chest = measurements["chest"]
+    waist = measurements["waist"]
+    hip = measurements["hip"]
+
+    if waist < chest * 0.85 and waist < hip * 0.85:
+        body_shape = "Hourglass"
+    elif hip > chest * 1.05:
+        body_shape = "Pear"
+    elif chest > hip * 1.05:
+        body_shape = "Apple"
+    elif abs(chest - hip) < chest * 0.05:
+        body_shape = "Rectangle"
+    else:
+        body_shape = "Athletic"
+
+    # Size recommendation (simplified)
+    if gender.lower() == "male":
+        if measurements["chest"] < 96:
+            size = "S"
+        elif measurements["chest"] < 104:
+            size = "M"
+        elif measurements["chest"] < 112:
+            size = "L"
+        elif measurements["chest"] < 122:
+            size = "XL"
+        else:
+            size = "XXL"
+    else:
+        if measurements["chest"] < 88:
+            size = "S"
+        elif measurements["chest"] < 96:
+            size = "M"
+        elif measurements["chest"] < 104:
+            size = "L"
+        elif measurements["chest"] < 114:
+            size = "XL"
+        else:
+            size = "XXL"
+
+    return {
+        "status": "success",
+        "estimation_mode": "height_only",
+        "measurements": measurements,
+        "body_shape": body_shape,
+        "size_recommendation": size,
+        "confidence": "estimated",
+        "note": "These are estimates based on standard anthropometric ratios. For precise measurements, use the full AI extraction with photos."
+    }
+
+
+# ==========================================
+# MEASUREMENT PDF DOWNLOAD ENDPOINT
+# ==========================================
+
+@router.get("/measurements/{measurement_id}/pdf")
+async def download_measurement_pdf(
+    measurement_id: str,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Generate and download a PDF report for a measurement.
+    Includes measurement details, body shape analysis, and size recommendation.
+    """
+    db_client = DatabaseService.get_client()
+    if not db_client:
+        raise HTTPException(status_code=500, detail="Database unavailable")
+
+    user_id = user.get('user_id')
+    if not user_id:
+        raise HTTPException(status_code=401, detail="User not authenticated")
+
+    try:
+        # Get the measurement
+        result = db_client.table("measurements").select("*").eq("id", measurement_id).single().execute()
+
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Measurement not found")
+
+        measurement = result.data
+
+        # Verify ownership
+        if measurement.get("user_id") != user_id and not user.get('is_admin'):
+            raise HTTPException(status_code=403, detail="Not authorized to view this measurement")
+
+        # Generate PDF content
+        pdf_content = generate_measurement_pdf(measurement)
+
+        # Return PDF as streaming response
+        from fastapi.responses import StreamingResponse
+        import io
+
+        return StreamingResponse(
+            io.BytesIO(pdf_content),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f"attachment; filename=measurement_{measurement_id[:8]}.pdf"
+            }
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to generate PDF: {e}")
+        raise HTTPException(status_code=500, detail="Failed to generate PDF")
+
+
+def generate_measurement_pdf(measurement: dict) -> bytes:
+    """Generate a PDF report for a measurement."""
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib import colors
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        from reportlab.lib.units import inch, cm
+        import io
+
+        # Create PDF buffer
+        buffer = io.BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=A4, topMargin=1*inch, bottomMargin=1*inch)
+
+        # Get styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle('CustomTitle', parent=styles['Heading1'], fontSize=20, spaceAfter=20)
+        heading_style = ParagraphStyle('CustomHeading', parent=styles['Heading2'], fontSize=14, spaceAfter=10, spaceBefore=20)
+        normal_style = ParagraphStyle('CustomNormal', parent=styles['Normal'], fontSize=11, spaceAfter=6)
+
+        # Build PDF content
+        elements = []
+
+        # Title
+        elements.append(Paragraph("KORRA AI - Body Measurement Report", title_style))
+        elements.append(Spacer(1, 12))
+
+        # Client Info
+        elements.append(Paragraph("Client Information", heading_style))
+        client_info = [
+            ["Client Name", measurement.get("client_name", "N/A")],
+            ["Height", f"{measurement.get('height', 'N/A')} cm"],
+            ["Gender", measurement.get("gender", "N/A").title()],
+            ["Body Shape", measurement.get("body_shape", "N/A")],
+            ["Size Recommendation", measurement.get("size_recommendation", "N/A")],
+            ["Scan Date", measurement.get("created_at", "N/A")[:10] if measurement.get("created_at") else "N/A"]
+        ]
+        client_table = Table(client_info, colWidths=[2*inch, 4*inch])
+        client_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (0, -1), colors.grey),
+            ('TEXTCOLOR', (0, 0), (0, -1), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 0), (-1, -1), 11),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+            ('BACKGROUND', (1, 0), (1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black)
+        ]))
+        elements.append(client_table)
+        elements.append(Spacer(1, 20))
+
+        # Body Measurements
+        biometrics = measurement.get("biometrics", {})
+        if biometrics:
+            elements.append(Paragraph("Body Measurements", heading_style))
+            measurement_data = []
+            for key, value in biometrics.items():
+                if not key.startswith("__") and isinstance(value, (int, float)):
+                    formatted_key = key.replace("_", " ").title()
+                    measurement_data.append([formatted_key, f"{value:.1f} cm"])
+
+            if measurement_data:
+                measurement_table = Table(measurement_data, colWidths=[3*inch, 3*inch])
+                measurement_table.setStyle(TableStyle([
+                    ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
+                    ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                    ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
+                    ('FONTSIZE', (0, 0), (-1, -1), 10),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+                    ('GRID', (0, 0), (-1, -1), 0.5, colors.grey)
+                ]))
+                elements.append(measurement_table)
+            else:
+                elements.append(Paragraph("No measurement data available", normal_style))
+        else:
+            elements.append(Paragraph("No measurement data available", normal_style))
+
+        elements.append(Spacer(1, 20))
+
+        # Footer
+        elements.append(Paragraph("Generated by KORRA AI - Precision Body Measurement Platform", normal_style))
+        elements.append(Paragraph("For support, contact support@korra.work", normal_style))
+
+        # Build PDF
+        doc.build(elements)
+
+        # Get PDF bytes
+        pdf_bytes = buffer.getvalue()
+        buffer.close()
+
+        return pdf_bytes
+
+    except ImportError:
+        logger.warning("reportlab not installed, using simple PDF")
+        return generate_simple_pdf(measurement)
+    except Exception as e:
+        logger.error(f"PDF generation failed: {e}")
+        return generate_simple_pdf(measurement)
+
+
+def generate_simple_pdf(measurement: dict) -> bytes:
+    """Generate a simple PDF when reportlab is not available."""
+    # Simple fallback - just return a basic text PDF
+    content = f"""
+    KORRA AI - Body Measurement Report
+    
+    Client: {measurement.get('client_name', 'N/A')}
+    Height: {measurement.get('height', 'N/A')} cm
+    Gender: {measurement.get('gender', 'N/A')}
+    Body Shape: {measurement.get('body_shape', 'N/A')}
+    Size: {measurement.get('size_recommendation', 'N/A')}
+    Date: {measurement.get('created_at', 'N/A')[:10] if measurement.get('created_at') else 'N/A'}
+    """
+    return content.encode('utf-8')

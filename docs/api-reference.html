@@ -95,7 +95,7 @@
                                 <td style="padding: 12px; font-family: monospace;">height</td>
                                 <td style="padding: 12px; color: var(--text-secondary);">number</td>
                                 <td style="padding: 12px;">✓</td>
-                                <td style="padding: 12px; color: var(--text-secondary);">User height in cm (120-220)</td>
+                                <td style="padding: 12px; color: var(--text-secondary);">User height in cm (100-230)</td>
                             </tr>
                             <tr style="background: rgba(255,255,255,0.02);">
                                 <td style="padding: 12px; font-family: monospace;">gender</td>
@@ -179,7 +179,7 @@ curl -X POST "https://api.aiscan.io/v2/measurements/extract" \
                                 <td style="padding: 12px; font-family: monospace;">height</td>
                                 <td style="padding: 12px; color: var(--text-secondary);">number</td>
                                 <td style="padding: 12px;">✓</td>
-                                <td style="padding: 12px; color: var(--text-secondary);">User height in cm (120-220)</td>
+                                <td style="padding: 12px; color: var(--text-secondary);">User height in cm (100-230)</td>
                             </tr>
                             <tr style="background: rgba(255,255,255,0.02);">
                                 <td style="padding: 12px; font-family: monospace;">gender</td>
@@ -223,7 +223,7 @@ curl -X POST "https://api.aiscan.io/v2/measurements/estimate" \
             <div class="endpoint">
                 <div class="endpoint-header">
                     <span class="method get">GET</span>
-                    <span class="path">/v2/subscriptions</span>
+                    <span class="path">/v2/subscriptions/status</span>
                 </div>
                 <div class="endpoint-body">
                     <p style="margin-bottom: 16px; color: var(--text-secondary);">Get current subscription status and quota usage.</p>
@@ -249,14 +249,16 @@ curl -X POST "https://api.aiscan.io/v2/measurements/estimate" \
                     <h4 style="margin: 24px 0 12px;">Success Response (200)</h4>
                     <div class="response-example">
 <pre><code>{
-  <span class="json-key">"plan"</span>: <span class="json-string">"Starter"</span>,
-  <span class="json-key">"status"</span>: <span class="json-string">"active"</span>,
-  <span class="json-key">"quota"</span>: {
-    <span class="json-key">"limit"</span>: <span class="json-number">500</span>,
-    <span class="json-key">"used"</span>: <span class="json-number">127</span>,
-    <span class="json-key">"remaining"</span>: <span class="json-number">373</span>
-  },
-  <span class="json-key">"current_period_end"</span>: <span class="json-string">"2024-02-15T00:00:00Z"</span>
+  <span class="json-key">"status"</span>: <span class="json-string">true</span>,
+  <span class="json-key">"data"</span>: {
+    <span class="json-key">"tier"</span>: <span class="json-string">"tailor_pro"</span>,
+    <span class="json-key">"quota"</span>: {
+      <span class="json-key">"limit"</span>: <span class="json-number">500</span>,
+      <span class="json-key">"used"</span>: <span class="json-number">127</span>,
+      <span class="json-key">"remaining"</span>: <span class="json-number">373</span>
+    },
+    <span class="json-key">"reset_date"</span>: <span class="json-string">"2024-02-15T00:00:00Z"</span>
+  }
 }</code></pre>
                     </div>
                 </div>
@@ -265,28 +267,51 @@ curl -X POST "https://api.aiscan.io/v2/measurements/estimate" \
             <div class="endpoint">
                 <div class="endpoint-header">
                     <span class="method get">GET</span>
-                    <span class="path">/v2/subscriptions/plans</span>
+                    <span class="path">/v2/subscription-plans</span>
                 </div>
                 <div class="endpoint-body">
                     <p style="margin-bottom: 16px; color: var(--text-secondary);">Get available subscription plans.</p>
                     
+                    <h4 style="margin: 24px 0 12px;">Headers</h4>
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="border-bottom: 1px solid var(--border);">
+                                <th style="text-align: left; padding: 12px; color: var(--text-secondary); font-size: 13px;">Header</th>
+                                <th style="text-align: left; padding: 12px; color: var(--text-secondary); font-size: 13px;">Required</th>
+                                <th style="text-align: left; padding: 12px; color: var(--text-secondary); font-size: 13px;">Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td style="padding: 12px; font-family: monospace;">X-API-Key</td>
+                                <td style="padding: 12px;">✓</td>
+                                <td style="padding: 12px; color: var(--text-secondary);">Your API key</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    
                     <h4 style="margin: 24px 0 12px;">Success Response (200)</h4>
                     <div class="response-example">
 <pre><code>{
-  <span class="json-key">"plans"</span>: [
-    {
-      <span class="json-key">"name"</span>: <span class="json-string">"Starter"</span>,
-      <span class="json-key">"price"</span>: <span class="json-number">29</span>,
-      <span class="json-key">"quota"</span>: <span class="json-number">500</span>,
-      <span class="json-key">"features"</span>: [<span class="json-string">"dual_photo"</span>, <span class="json-string">"all_measurements"</span>]
-    },
-    {
-      <span class="json-key">"name"</span>: <span class="json-string">"Growth"</span>,
-      <span class="json-key">"price"</span>: <span class="json-number">99</span>,
-      <span class="json-key">"quota"</span>: <span class="json-number">2500</span>,
-      <span class="json-key">"features"</span>: [<span class="json-string">"dual_photo"</span>, <span class="json-string">"webhooks"</span>, <span class="json-string">"priority_support"</span>]
-    }
-  ]
+  <span class="json-key">"status"</span>: <span class="json-string">true</span>,
+  <span class="json-key">"data"</span>: {
+    <span class="json-key">"plans"</span>: [
+      {
+        <span class="json-key">"name"</span>: <span class="json-string">"Starter"</span>,
+        <span class="json-key">"price"</span>: <span class="json-number">29</span>,
+        <span class="json-key">"quota"</span>: <span class="json-number">500</span>,
+        <span class="json-key">"features"</span>: [<span class="json-string">"dual_photo"</span>, <span class="json-string">"all_measurements"</span>]
+      },
+      {
+        <span class="json-key">"name"</span>: <span class="json-string">"Growth"</span>,
+        <span class="json-key">"price"</span>: <span class="json-number">99</span>,
+        <span class="json-key">"quota"</span>: <span class="json-number">2500</span>,
+        <span class="json-key">"features"</span>: [<span class="json-string">"dual_photo"</span>, <span class="json-string">"webhooks"</span>, <span class="json-string">"priority_support"</span>]
+      }
+    ],
+    <span class="json-key">"current_plan"</span>: <span class="json-string">"tailor_pro"</span>,
+    <span class="json-key">"subscription_status"</span>: <span class="json-string">"active"</span>
+  }
 }</code></pre>
                     </div>
                 </div>

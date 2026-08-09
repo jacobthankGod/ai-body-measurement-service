@@ -64,7 +64,7 @@
             <div class="code-block">
 <pre><code><span class="comment"># Include API key in header</span>
 curl -X POST "https://api.aiscan.io/v2/measurements/extract" \
-  -H "X-API-Key: pk_test_placeholder" \
+  -H "X-API-Key: korra_live_" \
   -F "front=@front.jpg" \
   -F "side=@side.jpg" \
   -F "height=175"</code></pre>
@@ -85,7 +85,7 @@ curl -X POST "https://api.aiscan.io/v2/measurements/extract" \
                 <tbody>
                     <tr>
                         <td style="padding: 12px; font-family: monospace;">Live</td>
-                        <td style="padding: 12px;"><code style="background: var(--surface); padding: 2px 6px; border-radius: 4px;">pk_test_placeholder</code></td>
+                        <td style="padding: 12px;"><code style="background: var(--surface); padding: 2px 6px; border-radius: 4px;">korra_live_</code></td>
                         <td style="padding: 12px; color: var(--text-secondary);">Production use</td>
                     </tr>
                     <tr style="background: rgba(255,255,255,0.02);">
@@ -104,11 +104,11 @@ curl -X POST "https://api.aiscan.io/v2/measurements/extract" \
 <pre><code><span class="comment"># Python SDK</span>
 <span class="keyword">import</span> aiscan
 
-client = aiscan.Client(<span class="string">"pk_test_placeholder_api_key"</span>)
+client = aiscan.Client(<span class="string">"korra_live__api_key"</span>)
 
 <span class="comment"># JavaScript SDK</span>
 <span class="keyword">const</span> aiscan = require(<span class="string">'@aiscan/sdk'</span>);
-<span class="keyword">const</span> client = <span class="keyword">new</span> aiscan.Client({ apiKey: <span class="string">'pk_test_placeholder_api_key'</span> });</code></pre>
+<span class="keyword">const</span> client = <span class="keyword">new</span> aiscan.Client({ apiKey: <span class="string">'korra_live__api_key'</span> });</code></pre>
             </div>
         </section>
         

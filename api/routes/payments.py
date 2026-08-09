@@ -293,6 +293,8 @@ async def webhook_handler(request: Request):
         metadata = data.get('metadata', {})
         tier = metadata.get('tier', 'tailor_pro')
         api_key = metadata.get('api_key')
+        amount = data.get('amount', 0) / 100.0  # Convert from kobo
+        currency = data.get('currency', 'NGN')
         
         # Update subscription
         if api_key:
@@ -305,6 +307,24 @@ async def webhook_handler(request: Request):
                 keys[api_key]['paystack_reference'] = reference
                 save_api_keys(keys)
         
+        # Trigger merchant webhooks
+        try:
+            from api.services.webhook_service import webhook_service
+            user_id = metadata.get('user_id')
+            if user_id:
+                await webhook_service.notify_payment_succeeded(
+                    user_id=user_id,
+                    payment_data={
+                        "reference": reference,
+                        "amount": amount,
+                        "currency": currency,
+                        "tier": tier,
+                        "credits_added": metadata.get('credits', 0)
+                    }
+                )
+        except Exception as e:
+            logger.warning(f"Webhook trigger failed: {e}")
+        
         return {
             "status": "success",
             "message": "Payment processed",
@@ -313,7 +333,27 @@ async def webhook_handler(request: Request):
     
     elif event == 'charge.failed':
         reference = data.get('reference')
-        print(f"Payment failed for reference: {reference}")
+        metadata = data.get('metadata', {})
+        amount = data.get('amount', 0) / 100.0
+        currency = data.get('currency', 'NGN')
+        logger.warning(f"Payment failed for reference: {reference}")
+        
+        # Trigger merchant webhooks
+        try:
+            from api.services.webhook_service import webhook_service
+            user_id = metadata.get('user_id')
+            if user_id:
+                await webhook_service.notify_payment_failed(
+                    user_id=user_id,
+                    payment_data={
+                        "reference": reference,
+                        "amount": amount,
+                        "currency": currency,
+                        "error": "Payment verification failed"
+                    }
+                )
+        except Exception as e:
+            logger.warning(f"Webhook trigger failed: {e}")
         
         return {
             "status": "failed",
@@ -492,99 +532,7 @@ async def get_localized_price(
     }
 
 
-@router.get("/invoices")
-async def list_invoices(
-    limit: int = 20,
-    offset: int = 0,
-    user: dict = Depends(get_current_user)
-):
-    """
-    List all invoices for the authenticated user with full details.
-    """
-    from api.services.database_service import DatabaseService
-    
-    client = DatabaseService.get_client()
-    user_id = user.get('user_id') or user.get('id')
-    
-    result = client.table("invoices").select(
-        "id, amount_paid, currency, paystack_reference, plan_id, paid_at, "
-        "subtotal, tax_amount, tax_rate, credits_purchased, billing_country"
-    ).eq("user_id", user_id).order("paid_at", {"ascending": False}).limit(limit).offset(offset).execute()
-    
-    return {
-        "status": True,
-        "data": {
-            "invoices": result.data,
-            "count": len(result.data),
-            "has_more": len(result.data) == limit
-        }
-    }
 
-
-@router.get("/invoices/{invoice_id}")
-async def get_invoice(
-    invoice_id: str,
-    user: dict = Depends(get_current_user)
-):
-    """
-    Get detailed invoice with full breakdown.
-    """
-    from api.services.database_service import DatabaseService
-    
-    client = DatabaseService.get_client()
-    user_id = user.get('user_id') or user.get('id')
-    
-    result = client.table("invoices").select("*").eq("id", invoice_id).single().execute()
-    
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Invoice not found")
-    
-    invoice = result.data
-    
-    if invoice["user_id"] != user_id:
-        raise HTTPException(status_code=403, detail="Not authorized")
-    
-    return {
-        "status": True,
-        "data": invoice
-    }
-
-
-@router.get("/invoices/{invoice_id}/download")
-async def download_invoice_pdf(
-    invoice_id: str,
-    user: dict = Depends(get_current_user)
-):
-    """
-    Generate and return a PDF invoice for the user.
-    """
-    from api.services.database_service import DatabaseService
-    from api.services.invoice_generator import generate_invoice_pdf
-    
-    client = DatabaseService.get_client()
-    user_id = user.get('user_id') or user.get('id')
-    
-    # Fetch invoice
-    result = client.table("invoices").select("*").eq("id", invoice_id).single().execute()
-    
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Invoice not found")
-    
-    invoice = result.data
-    
-    if invoice["user_id"] != user_id:
-        raise HTTPException(status_code=403, detail="Not authorized")
-    
-    # Generate PDF
-    pdf_url = await generate_invoice_pdf(invoice, client)
-    
-    return {
-        "status": True,
-        "data": {
-            "invoice_id": invoice_id,
-            "pdf_url": pdf_url
-        }
-    }
 
 
 @router.post("/subscriptions/upgrade")
@@ -622,6 +570,21 @@ async def upgrade_subscription(
         "plan_id": new_plan_id,
         "status": "active"
     }).eq("user_id", user_id).execute()
+    
+    # Trigger subscription changed webhook
+    try:
+        from api.services.webhook_service import webhook_service
+        await webhook_service.notify_subscription_changed(
+            user_id=user_id,
+            subscription_data={
+                "previous_plan": current_plan,
+                "new_plan": new_plan_id,
+                "status": "active",
+                "change_type": "upgrade"
+            }
+        )
+    except Exception as e:
+        logger.warning(f"Subscription webhook trigger failed: {e}")
     
     return {
         "status": True,
@@ -666,6 +629,21 @@ async def downgrade_subscription(
         "canceled_at": datetime.now().isoformat()
     }).eq("user_id", user_id).execute()
     
+    # Trigger subscription changed webhook
+    try:
+        from api.services.webhook_service import webhook_service
+        await webhook_service.notify_subscription_changed(
+            user_id=user_id,
+            subscription_data={
+                "previous_plan": current_plan,
+                "new_plan": new_plan_id,
+                "status": "active",
+                "change_type": "downgrade"
+            }
+        )
+    except Exception as e:
+        logger.warning(f"Subscription webhook trigger failed: {e}")
+    
     return {
         "status": True,
         "message": f"Downgrade scheduled to {new_plan_id.upper()}",
@@ -694,6 +672,21 @@ async def cancel_subscription(
         "canceled_at": datetime.now().isoformat(),
         "status": "canceled"
     }).eq("user_id", user_id).execute()
+    
+    # Trigger subscription changed webhook
+    try:
+        from api.services.webhook_service import webhook_service
+        await webhook_service.notify_subscription_changed(
+            user_id=user_id,
+            subscription_data={
+                "previous_plan": "current",
+                "new_plan": "none",
+                "status": "canceled",
+                "change_type": "cancellation"
+            }
+        )
+    except Exception as e:
+        logger.warning(f"Subscription webhook trigger failed: {e}")
     
     return {
         "status": True,

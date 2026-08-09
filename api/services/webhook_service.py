@@ -221,6 +221,144 @@ class WebhookService:
                     event_type="scan_completed"
                 )
 
+    async def notify_scan_failed(
+        self,
+        merchant_id: str,
+        task_id: str,
+        error_message: str,
+        client_name: str = "Unknown"
+    ):
+        """Notify merchant webhooks of failed scan"""
+        webhooks = await self.get_active_webhooks(merchant_id)
+        
+        if not webhooks:
+            logger.info(f"No active webhooks for merchant {merchant_id}")
+            return
+        
+        # Build webhook payload
+        payload = {
+            "event": "scan_failed",
+            "timestamp": datetime.utcnow().isoformat(),
+            "data": {
+                "measurement_id": task_id,
+                "client_name": client_name,
+                "error": error_message
+            }
+        }
+        
+        # Trigger all webhooks
+        for webhook in webhooks:
+            if 'scan_failed' in webhook.get('events', []):
+                await self.trigger_webhook(
+                    webhook_url=webhook['webhook_url'],
+                    payload=payload,
+                    secret_key=webhook.get('secret_key'),
+                    event_type="scan_failed"
+                )
+
+    async def notify_payment_succeeded(
+        self,
+        user_id: str,
+        payment_data: Dict[str, Any]
+    ):
+        """Notify merchant webhooks of successful payment"""
+        webhooks = await self.get_active_webhooks(user_id)
+        
+        if not webhooks:
+            logger.info(f"No active webhooks for user {user_id}")
+            return
+        
+        # Build webhook payload
+        payload = {
+            "event": "payment.succeeded",
+            "timestamp": datetime.utcnow().isoformat(),
+            "data": {
+                "reference": payment_data.get("reference"),
+                "amount": payment_data.get("amount"),
+                "currency": payment_data.get("currency"),
+                "tier": payment_data.get("tier"),
+                "credits_added": payment_data.get("credits_added")
+            }
+        }
+        
+        # Trigger all webhooks
+        for webhook in webhooks:
+            if 'payment.succeeded' in webhook.get('events', []):
+                await self.trigger_webhook(
+                    webhook_url=webhook['webhook_url'],
+                    payload=payload,
+                    secret_key=webhook.get('secret_key'),
+                    event_type="payment.succeeded"
+                )
+
+    async def notify_payment_failed(
+        self,
+        user_id: str,
+        payment_data: Dict[str, Any]
+    ):
+        """Notify merchant webhooks of failed payment"""
+        webhooks = await self.get_active_webhooks(user_id)
+        
+        if not webhooks:
+            logger.info(f"No active webhooks for user {user_id}")
+            return
+        
+        # Build webhook payload
+        payload = {
+            "event": "payment.failed",
+            "timestamp": datetime.utcnow().isoformat(),
+            "data": {
+                "reference": payment_data.get("reference"),
+                "amount": payment_data.get("amount"),
+                "currency": payment_data.get("currency"),
+                "error": payment_data.get("error", "Payment verification failed")
+            }
+        }
+        
+        # Trigger all webhooks
+        for webhook in webhooks:
+            if 'payment.failed' in webhook.get('events', []):
+                await self.trigger_webhook(
+                    webhook_url=webhook['webhook_url'],
+                    payload=payload,
+                    secret_key=webhook.get('secret_key'),
+                    event_type="payment.failed"
+                )
+
+    async def notify_subscription_changed(
+        self,
+        user_id: str,
+        subscription_data: Dict[str, Any]
+    ):
+        """Notify merchant webhooks of subscription changes"""
+        webhooks = await self.get_active_webhooks(user_id)
+        
+        if not webhooks:
+            logger.info(f"No active webhooks for user {user_id}")
+            return
+        
+        # Build webhook payload
+        payload = {
+            "event": "subscription.changed",
+            "timestamp": datetime.utcnow().isoformat(),
+            "data": {
+                "previous_plan": subscription_data.get("previous_plan"),
+                "new_plan": subscription_data.get("new_plan"),
+                "status": subscription_data.get("status"),
+                "change_type": subscription_data.get("change_type")
+            }
+        }
+        
+        # Trigger all webhooks
+        for webhook in webhooks:
+            if 'subscription.changed' in webhook.get('events', []):
+                await self.trigger_webhook(
+                    webhook_url=webhook['webhook_url'],
+                    payload=payload,
+                    secret_key=webhook.get('secret_key'),
+                    event_type="subscription.changed"
+                )
+
 
 # Singleton instance
 webhook_service = WebhookService()

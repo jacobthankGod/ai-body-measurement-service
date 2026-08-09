@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, FileResponse, Response, RedirectResp
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 
-from api.routes import auth, measurements, health, sharing, qrcode, payments, subscriptions, admin, admin_auth, invoices, webhooks, notifications, scan_requests, ai_assistant, tryon, body_shape, garment_models, analytics
+from api.routes import auth, measurements, health, sharing, qrcode, payments, subscriptions, admin, admin_auth, invoices, webhooks, notifications, scan_requests, ai_assistant, tryon, body_shape, garment_models, analytics, profile, clients, widget
 from api.config import CORS_ORIGINS, FEATURES
 
 # Configure Logging
@@ -87,6 +87,9 @@ app.include_router(tryon.router, prefix="/api/v2", tags=["TryOn"])
 app.include_router(body_shape.router, prefix="/api/v2", tags=["BodyShape"])
 app.include_router(analytics.router, prefix="/api/v2", tags=["Telemetry"])
 app.include_router(garment_models.router, prefix="/api/v2", tags=["GarmentModels"])
+app.include_router(profile.router, prefix="/api/v2", tags=["Profile"])
+app.include_router(clients.router, prefix="/api/v2", tags=["Clients"])
+app.include_router(widget.router, prefix="/api/v2", tags=["Widget"])
 
 # --- STATIC PAGE SERVING ---
 # PHASE 502 FIX: Enhanced static file serving with explicit route logging
