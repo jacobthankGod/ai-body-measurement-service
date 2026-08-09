@@ -1,5 +1,5 @@
 /**
- * KORRA Standalone SDK | V1.0.0
+ * KORRA Standalone SDK | V1.1.0
  * =============================
  * Industrial biometric AI infrastructure for any platform.
  * (c) 2026 KORRA AI
@@ -15,10 +15,17 @@ class KorraSDK {
         this.host = config.host || 'https://korra.work';
         this.baseUrl = `${this.host}/api/v2`;
 
-        // Sub-Modules
+        // Core Modules
         this.measurements = new MeasurementModule(this);
         this.bodyModel = new BodyModelModule(this);
         this.consultation = new ConsultationModule(this);
+
+        // Expanded Modules (V1.1.0)
+        this.tryOn = new TryOnModule(this);
+        this.invitations = new InvitationsModule(this);
+        this.webhooks = new WebhooksModule(this);
+        this.analytics = new AnalyticsModule(this);
+        this.auth = new AuthModule(this);
     }
 
     async _request(path, options = {}) {
@@ -55,7 +62,6 @@ class MeasurementModule {
             throw new Error("KORRA: Missing required parameters (front, side, height).");
         }
 
-        // 1. Prepare Multipart Data
         const fd = new FormData();
         fd.append('front', front);
         fd.append('side', side);
@@ -63,7 +69,6 @@ class MeasurementModule {
         fd.append('gender', gender || 'male');
         fd.append('client_name', client_name || 'SDK Client');
 
-        // 2. Submit Task
         const init = await this.sdk._request('/measurements/extract', {
             method: 'POST',
             body: fd
@@ -72,12 +77,10 @@ class MeasurementModule {
         const taskId = init.task_id;
         if (!taskId) throw new Error("KORRA: Failed to initialize extraction task.");
 
-        // 3. Automatic Polling Loop (The "Right Away" Promise)
         return new Promise((resolve, reject) => {
             const poll = async () => {
                 try {
                     const status = await this.sdk._request(`/measurements/status/${taskId}`);
-
                     if (onProgress) onProgress(status);
 
                     if (status.status === 'completed') {
@@ -92,13 +95,11 @@ class MeasurementModule {
                     reject(err);
                 }
             };
-
-            const interval = setInterval(poll, 2500); // Optimized polling interval
+            const interval = setInterval(poll, 2500);
         });
     }
 
     async list(limit = 20) {
-        // Future: Backend needs /measurements GET endpoint for SDK
         return this.sdk._request(`/measurements?limit=${limit}`);
     }
 }
@@ -127,6 +128,103 @@ class ConsultationModule {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ prompt, measurements: context })
+        });
+    }
+}
+
+class TryOnModule {
+    constructor(sdk) {
+        this.sdk = sdk;
+    }
+
+    /**
+     * Virtual Try-On (OOTDiffusion)
+     */
+    async run(params = {}) {
+        const { garment, person, scanId, attire } = params;
+        const fd = new FormData();
+        fd.append('garment_image', garment);
+        if (person) fd.append('person_image', person);
+        if (scanId) fd.append('scan_id', scanId);
+        if (attire) fd.append('attire', attire);
+
+        return this.sdk._request('/tryon', {
+            method: 'POST',
+            body: fd
+        });
+    }
+
+    async listCaptures(userId) {
+        return this.sdk._request(`/tryon/captures?user_id=${userId}`);
+    }
+}
+
+class InvitationsModule {
+    constructor(sdk) {
+        this.sdk = sdk;
+    }
+
+    async send(email, name = null) {
+        const fd = new FormData();
+        fd.append('customer_email', email);
+        if (name) fd.append('client_name', name);
+        // Note: Backend requires merchant_id which is inferred from API Key usually,
+        // but current route expects it as Form parameter.
+        return this.sdk._request('/sharing/send-email', {
+            method: 'POST',
+            body: fd
+        });
+    }
+}
+
+class WebhooksModule {
+    constructor(sdk) {
+        this.sdk = sdk;
+    }
+
+    async list() {
+        return this.sdk._request('/webhooks');
+    }
+
+    async register(url, events = ['scan_completed']) {
+        return this.sdk._request('/webhooks/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ webhook_url: url, events })
+        });
+    }
+
+    async delete(id) {
+        return this.sdk._request(`/webhooks/${id}`, {
+            method: 'DELETE'
+        });
+    }
+}
+
+class AnalyticsModule {
+    constructor(sdk) {
+        this.sdk = sdk;
+    }
+
+    async track(events = []) {
+        return this.sdk._request('/analytics', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ events })
+        });
+    }
+}
+
+class AuthModule {
+    constructor(sdk) {
+        this.sdk = sdk;
+    }
+
+    async syncSnapchat(data = {}) {
+        return this.sdk._request('/auth/snap-sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
         });
     }
 }

@@ -178,8 +178,9 @@
       <aside>
         <nav class="sidebar-nav">
           <a href="#introduction" class="active"><span class="nav-dot"></span> Introduction</a>
-          <a href="#authentication"><span class="nav-dot"></span> Authentication</a>
+          <a href="#authentication"><span class="nav-dot"></span> Integration</a>
           <a href="#measurements"><span class="nav-dot"></span> Biometric Extraction</a>
+          <a href="#try-on"><span class="nav-dot"></span> Virtual Try-On</a>
           <a href="#ai-assistant"><span class="nav-dot"></span> AI Consultation</a>
           <a href="#body-models"><span class="nav-dot"></span> 3D Body Models</a>
           <a href="#webhooks"><span class="nav-dot"></span> Webhooks</a>
@@ -258,16 +259,36 @@ curl -X POST "https://korra.work/api/v2/measurements/extract" \
             <div class="code-container">
                 <div class="code-copy" onclick="copyCode(this)">Copy</div>
                 <pre class="code-block">
-{
-  <span class="string">"success"</span>: <b>true</b>,
-  <span class="string">"measurements"</span>: {
-    <span class="string">"Chest Round"</span>: <span class="number">102.4</span>,
-    <span class="string">"Waist Round"</span>: <span class="number">88.6</span>,
-    <span class="string">"Hip Round"</span>: <span class="number">105.1</span>,
-    <span class="string">"Shoulder"</span>: <span class="number">44.2</span>
-  },
-  <span class="string">"scan_id"</span>: <span class="string">"korra_v2_f8d2..."</span>
-}</pre>
+<span class="comment">// SDK Implementation</span>
+const result = await sdk.measurements.extract({
+  front: frontPhoto,
+  side: sidePhoto,
+  height: 180,
+  gender: 'male'
+});</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIRTUAL TRY-ON -->
+        <div id="try-on" class="section-card">
+          <h2 class="section-title">Virtual Try-On</h2>
+          <p class="section-desc">Build your own virtual mirror using OOTDiffusion. Overlay 2D garments on 3D biological profiles in seconds.</p>
+
+          <div class="endpoint-card">
+            <div class="endpoint-header">
+              <span class="method method-post">POST</span>
+              <span class="path">/tryon</span>
+            </div>
+            <div class="code-container">
+                <div class="code-copy" onclick="copyCode(this)">Copy</div>
+                <pre class="code-block">
+<span class="comment">// SDK Implementation</span>
+const tryon = await sdk.tryOn.run({
+  garment: garmentImage,
+  scanId: 'korra_v2_f8d2...',
+  attire: 't-shirt'
+});</pre>
             </div>
           </div>
         </div>
