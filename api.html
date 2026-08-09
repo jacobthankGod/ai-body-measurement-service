@@ -195,7 +195,7 @@
 
           <div style="display:flex; gap:16px; margin-bottom:40px">
              <a href="/signup.html?role=developer" class="btn-portal" style="margin-top:0; height:52px">Get Secret Key Now</a>
-             <a href="#authentication" class="btn-portal" style="margin-top:0; height:52px; background:rgba(255,255,255,0.05); color:#fff; border:1px solid var(--Glass-Border); box-shadow:none">How it works</a>
+             <a href="/assets/korra-sdk.js" download class="btn-portal" style="margin-top:0; height:52px; background:rgba(255,255,255,0.05); color:#fff; border:1px solid var(--Glass-Border); box-shadow:none">Download JS SDK</a>
           </div>
 
           <div class="info-box">
@@ -209,19 +209,37 @@
 
         <!-- AUTHENTICATION -->
         <div id="authentication" class="section-card">
-          <h2 class="section-title">Authentication</h2>
-          <p class="section-desc">Access to the KORRA API is secured via secret merchant keys. You must include your key in the <span class="text-mint">X-API-Key</span> header of every technical handshake.</p>
+          <h2 class="section-title">Integration</h2>
+          <p class="section-desc">Integrate KORRA using our standalone SDK or direct REST handshakes. We recommend the SDK for automatic task polling and image handling.</p>
 
+          <h4 style="margin-bottom:16px; font-size:11px; font-weight:900; color:var(--Mint)">OPTION A: KORRA JS SDK</h4>
           <div class="code-container">
             <div class="code-copy" onclick="copyCode(this)">Copy</div>
             <pre class="code-block">
-<span class="comment"># Example request using cURL</span>
+<span class="comment">// 1. Initialize SDK</span>
+const sdk = new KorraSDK({ apiKey: 'YOUR_SECRET_KEY' });
+
+<span class="comment">// 2. Single-call extraction (Handles upload & polling)</span>
+const result = await sdk.measurements.extract({
+    front: frontFile, <span class="comment">// Browser File or Blob</span>
+    side: sideFile,
+    height: 180,
+    gender: 'male'
+});
+
+console.log(result.measurements);</pre>
+          </div>
+
+          <h4 style="margin-top:40px; margin-bottom:16px; font-size:11px; font-weight:900; color:var(--Neutral-500)">OPTION B: RAW REST API</h4>
+          <div class="code-container">
+            <div class="code-copy" onclick="copyCode(this)">Copy</div>
+            <pre class="code-block">
+<span class="comment"># Authentication via Header</span>
 curl -X POST "https://korra.work/api/v2/measurements/extract" \
   <b>-H "X-API-Key: YOUR_SECRET_KEY"</b> \
-  -F "front=@front_photo.jpg" \
-  -F "side=@side_photo.jpg" \
-  -F "height=180" \
-  -F "gender=male"</pre>
+  -F "front=@front.jpg" \
+  -F "side=@side.jpg" \
+  -F "height=180"</pre>
           </div>
         </div>
 

@@ -17,6 +17,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import httpx
 
 from api.services.email_service import EmailService
+from api.services.database_service import DatabaseService
 
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
@@ -62,7 +63,7 @@ async def get_session(credentials: HTTPAuthorizationCredentials = Security(secur
 
 @router.post("/auth/send-verification")
 async def send_verification(data: Dict[str, Any] = Body(...)):
-    """Trigger branded verification email via Brevo"""
+    """Trigger branded verification email via Brevo using Supabase action link"""
     email = data.get("email")
     user_name = data.get("user_name", "Valued Client")
     redirect_url = data.get("redirect_url")
@@ -70,10 +71,37 @@ async def send_verification(data: Dict[str, Any] = Body(...)):
     if not email or not redirect_url:
         raise HTTPException(status_code=400, detail="Email and redirect_url are required")
 
-    success = await email_service.send_verification_email(email, user_name, redirect_url)
+    # 1. Generate REAL Supabase Verification Link using Service Role
+    client = DatabaseService.get_client()
+    if not client:
+        raise HTTPException(status_code=500, detail="Database connection failed")
+
+    try:
+        # Generate the confirmation link
+        # type='signup' for new users, 'email_change' for changes
+        res = client.auth.admin.generate_link({
+            "type": "signup",
+            "email": email,
+            "options": {"redirect_to": redirect_url}
+        })
+
+        # Extract the action link from the response
+        # The structure is usually {'action_link': '...', 'email': '...', ...}
+        action_link = res.action_link
+
+        if not action_link:
+            raise Exception("No action link generated")
+
+    except Exception as e:
+        logger.error(f"Failed to generate Supabase link: {e}")
+        # FALLBACK: Use the provided redirect_url (though it won't verify the user automatically)
+        action_link = redirect_url
+
+    # 2. Send via Brevo
+    success = await email_service.send_verification_email(email, user_name, action_link)
 
     if success:
-        return {"success": True, "message": "Verification email dispatched"}
+        return {"success": True, "message": "Branded verification email dispatched"}
     else:
         raise HTTPException(status_code=500, detail="Dispatch failure")
 

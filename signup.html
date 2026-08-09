@@ -260,7 +260,7 @@ const email = document.getElementById('upEmail').value;
                     ? 'http://localhost:5001'
                     : '';
 
-                await fetch(`${apiBase}/api/auth/send-verification`, {
+                await fetch(`${apiBase}/api/v2/auth/send-verification`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -269,7 +269,7 @@ const email = document.getElementById('upEmail').value;
                         redirect_url: redirectUrl
                     })
                 });
-            } catch (e) { console.error("Branded email trigger failed, falling back to provider default."); }
+            } catch (e) { console.error("Branded email trigger failed."); }
 
             formContent.style.opacity = '0';
             setTimeout(() => {

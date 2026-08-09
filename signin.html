@@ -189,8 +189,17 @@
             btn.textContent = 'Sign In';
             btn.style.opacity = '1';
           } else {
-            // Check onboarding status
+            // Check email verification status
             const { data: { user } } = await supabase.auth.getUser();
+
+            // SECURITY GUARD: Redirect to verification if email not confirmed
+            // Skip for OAuth (usually confirmed by provider)
+            if (!user.email_confirmed_at && user.app_metadata?.provider === 'email') {
+                window.location.href = '/verify';
+                return;
+            }
+
+            // Check onboarding status
             const { data: profile } = await supabase
               .from('profiles')
               .select('onboarding_completed_at')

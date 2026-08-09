@@ -82,9 +82,13 @@
 
     <div id="error">
       <div class="status-icon">⚠</div>
-      <h2>Handshake Timeout</h2>
-      <p class="sub-p" id="errorMessage">The verification link may have expired or is invalid. Please try signing in again.</p>
-      <a href="/signin" class="btn">Return to Sign In</a>
+      <h2>Handshake Pending</h2>
+      <p class="sub-p" id="errorMessage">Your email is not yet verified. Please check your inbox for the confirmation link.</p>
+
+      <div style="display:flex; flex-direction:column; gap:12px">
+        <button id="btnResend" class="btn">Resend Verification Email</button>
+        <a href="/signin" class="btn" style="background:rgba(255,255,255,0.05); color:#fff; border:1px solid var(--Glass-Border)">Return to Sign In</a>
+      </div>
     </div>
   </div>
 
@@ -128,6 +132,40 @@
           checkVerification();
         }
       });
+
+      // --- RESEND LOGIC ---
+      document.getElementById('btnResend').onclick = async () => {
+          const { data: { user } } = await KORRA_CORE.auth.getUser();
+          if (!user || !user.email) {
+              window.location.href = '/signin';
+              return;
+          }
+
+          const btn = document.getElementById('btnResend');
+          btn.disabled = true;
+          btn.textContent = 'Sending...';
+
+          try {
+              // Use Backend Route to send BRANDED confirmation link
+              const res = await fetch('/api/v2/auth/send-verification', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                      email: user.email,
+                      user_name: user.user_metadata?.first_name || 'Valued Client',
+                      redirect_url: window.location.origin + '/onboarding'
+                  })
+              });
+
+              if (!res.ok) throw new Error('Dispatch failed');
+              alert('Branded verification email resent. Please check your inbox.');
+          } catch (e) {
+              alert('Resend failed: ' + e.message);
+          } finally {
+              btn.disabled = false;
+              btn.textContent = 'Resend Verification Email';
+          }
+      };
 
       // Run initial check after short delay
       setTimeout(checkVerification, 1500);

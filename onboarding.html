@@ -770,7 +770,7 @@
         // Check email verification (skip for OAuth providers like Google)
         const hasOAuthProvider = session.user.app_metadata?.provider === 'google' || 
                                   session.user.app_metadata?.provider === 'github';
-        if (!session.user.email_confirmed_at && !hasOAuthProvider) {
+        if (!session.user.email_confirmed_at && !hasOAuthProvider && session.user.app_metadata?.provider === 'email') {
           return window.location.href = '/verify';
         }
         
